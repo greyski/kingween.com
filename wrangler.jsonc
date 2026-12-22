@@ -1,0 +1,14 @@
+{
+  "name": "kingween-site",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    // The daily puzzle is committed by a GitHub Action without redeploying the
+    // site, so this one path goes through the Worker to read the repo copy.
+    "run_worker_first": ["/d6/daily.json"]
+  },
+  "routes": [{ "pattern": "kingween.com", "custom_domain": true }]
+}

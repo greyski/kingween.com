@@ -1,0 +1,58 @@
+name: D6 daily puzzle
+
+# 9am Pacific year-round. The scheduler is UTC-only with no daylight saving, so
+# fire on both candidate hours and let the gate pick the run that does the work.
+on:
+  schedule:
+    - cron: "0 16 * * *" # 09:00 PDT (Mar-Nov)
+    - cron: "0 17 * * *" # 09:00 PST (Nov-Mar)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: d6-daily
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Gate on "does today already have a puzzle", not the clock: scheduled
+      # runs can start hours late, and a late run should still ship.
+      - name: Does today already have a puzzle?
+        id: gate
+        run: |
+          today=$(TZ=America/Los_Angeles date +%F)
+          have=$(jq -r .date public/d6/daily.json)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$have" = "$today" ]; then
+            echo "$today already shipped; skipping."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.go == 'true'
+        with:
+          node-version: "20"
+
+      # Solves and replays the board before writing, so an unsolvable puzzle
+      # fails the job instead of shipping. The site Worker serves the committed
+      # file, so committing is publishing.
+      - name: Generate and commit today's puzzle
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          node public/d6/tools/gen-daily.mjs
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- public/d6/daily.json; then
+            echo "puzzle unchanged; nothing to commit"
+          else
+            git add public/d6/daily.json
+            git commit -m "D6 daily puzzle for $(TZ=America/Los_Angeles date +%F)"
+            git push
+          fi
